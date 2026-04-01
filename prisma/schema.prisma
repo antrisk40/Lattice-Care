@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 1. RBAC & Clinical Enums
+enum Role {
+  SUPER_ADMIN
+  DOCTOR
+  NURSE
+}
+
+enum TriageStatus {
+  STABLE
+  OBSERVATION
+  CRITICAL
+  DISCHARGED
+}
+
+enum ActionType {
+  SYSTEM_LOGIN
+  SYSTEM_LOGOUT
+  PATIENT_ADMITTED
+  VITALS_UPDATED
+  PATIENT_DISCHARGED
+  UNAUTHORIZED_ACCESS
+  STAFF_CREATED
+  WARD_REASSIGNED
+  STAFF_ACTIVATED
+  STAFF_DEACTIVATED
+}
+
+// 2. The Staff Model (RBAC Core)
+model Staff {
+  id           String         @id @default(uuid())
+  email        String         @unique
+  passwordHash String         // Storing bcrypt hashed password
+  role         Role           @default(NURSE)
+  ward         String?        // E.g., ICU_A, ICU_B, ER
+  isActive     Boolean        @default(true) // Ability to revoke access instantly
+  patients     Patient[]      @relation("DoctorPatients")
+  vitalsLogged VitalsRecord[] @relation("NurseVitals")
+  auditLogs    AuditLog[]     @relation("StaffLogs")
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([role, ward])
+}
+
+// 3. The Patient Model
+model Patient {
+  id               String         @id @default(uuid())
+  mrn              String         @unique // Medical Record Number (Crucial for Health Tech)
+  firstName        String
+  lastName         String
+  ward             String?        // Used for ward-level data isolation
+  status           TriageStatus   @default(OBSERVATION)
+  assignedDoctor   Staff?         @relation("DoctorPatients", fields: [assignedDoctorId], references: [id])
+  assignedDoctorId String?
+  vitalsHistory    VitalsRecord[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([ward])
+  @@index([assignedDoctorId, ward])
+}
+
+// 4. The Vitals Record (For Socket.io Real-Time Streaming)
+model VitalsRecord {
+  id           String   @id @default(uuid())
+  patient      Patient  @relation(fields: [patientId], references: [id])
+  patientId    String
+  heartRate    Int
+  systolicBP   Int
+  diastolicBP  Int
+  oxygenSpO2   Int
+  recordedBy   Staff    @relation("NurseVitals", fields: [recordedById], references: [id])
+  recordedById String
+  recordedAt   DateTime @default(now())
+}
+
+// 5. The Audit Log (Compliance Layer)
+model AuditLog {
+  id        String     @id @default(uuid())
+  action    ActionType
+  entity    String     // E.g., "Patient", "Staff"
+  entityId  String?    // The UUID of the specific record changed
+  actor     Staff?     @relation("StaffLogs", fields: [actorId], references: [id])
+  actorId   String?
+  details   Json?      // Store the "Before/After" state delta here
+  ipAddress String?    // Extra flex: Tracking where the request came from
+  createdAt DateTime   @default(now())
+}

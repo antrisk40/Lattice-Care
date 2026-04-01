@@ -1,0 +1,46 @@
+services:
+  # 1. Your Node.js API (Lattice-Care)
+  api:
+    build: .
+    container_name: lattice_api
+    ports:
+      - "4000:4000" # Maps port 4000 on your machine to 4000 in the container
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      # OVERRIDING localhost WITH CONTAINER NAMES:
+      - DATABASE_URL=postgresql://latticepostgresuser:latticepostgrespassword@postgres:5432/latticecare?schema=public
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=my_super_secret_key_for_lattice
+      - PORT=4000
+      - CLIENT_URL=http://localhost:3000
+    restart: unless-stopped
+
+  # 2. The Database (PostgreSQL)
+  postgres:
+    image: postgres:15-alpine
+    container_name: lattice_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: latticepostgresuser
+      POSTGRES_PASSWORD: latticepostgrespassword
+      POSTGRES_DB: latticecare
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data 
+
+  # 3. The Cache (Redis)
+  redis:
+    image: redis:7-alpine
+    container_name: lattice_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+volumes:
+  pg_data:
+  redis_data:
